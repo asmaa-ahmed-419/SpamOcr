@@ -1,0 +1,6 @@
+bin/
+obj/
+cudnn-local-repo-ubuntu2404-9.29.0_1.0-1_amd64.deb
+cleaned_output.txt
+ocr_output.txt
+models/
