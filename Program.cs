@@ -20,15 +20,17 @@ foreach (var provider in OrtEnv.Instance().GetAvailableProviders()){
 // 1. Initialize OCR
 // =====================================
 
+// var opts = new SessionOptions
+// {
+//     EnableMemoryPattern = false,
+//     EnableCpuMemArena = false,
+//     IntraOpNumThreads = 4
+// };
+// opts.AppendExecutionProvider_CUDA(0);
 
-var opts = new SessionOptions
-{
-    EnableMemoryPattern = false,
-    EnableCpuMemArena = false,
-    IntraOpNumThreads = 4
-};
+var options = new SessionOptions();
 
-opts.AppendExecutionProvider_CUDA(0);
+options.AppendExecutionProvider_CUDA(0);
 
 var backend = new OnnxOcrBackend(
     "models/det/inference.onnx",
@@ -37,7 +39,7 @@ var backend = new OnnxOcrBackend(
         ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
         ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
     },
-    opts
+    options
 );
 
 backend.DetMaxSide = 4000;
@@ -84,15 +86,10 @@ Console.WriteLine(message);
 // 3. Initialize classification model
 // =====================================
 
-var options = new SessionOptions();
-
-options.AppendExecutionProvider_CUDA(0);
-
 using var session = new InferenceSession(
     "models/onnx/model.onnx",
     options
 );
-
 
 var tokenizer = Tokenizer.FromFile("models/onnx/tokenizer.json");
 
@@ -165,24 +162,23 @@ Console.WriteLine($"Prediction: {labels[predictedClass]}");
 Console.WriteLine($"Confidence: {probabilities[predictedClass]:P2}");
 
 
-File.WriteAllText(
-    "ocr_output.txt",
-    ocrText,
-    new System.Text.UTF8Encoding(true)
-);
+// File.WriteAllText(
+//     "ocr_output.txt",
+//     ocrText,
+//     new System.Text.UTF8Encoding(true)
+// );
 
-File.WriteAllText(
-    "cleaned_output.txt",
-    message,
-    new System.Text.UTF8Encoding(true)
-);
+// File.WriteAllText(
+//     "cleaned_output.txt",
+//     message,
+//     new System.Text.UTF8Encoding(true)
+// );
 
 // =====================================
 // 8. Softmax
 // =====================================
 
-static float[] Softmax(float[] logits)
-{
+static float[] Softmax(float[] logits){
     float max = logits.Max();
 
     var exp = logits
