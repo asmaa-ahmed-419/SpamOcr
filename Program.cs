@@ -20,31 +20,49 @@ foreach (var provider in OrtEnv.Instance().GetAvailableProviders()){
 // 1. Initialize OCR
 // =====================================
 
-// var opts = new SessionOptions
+using var cuda = new OrtCUDAProviderOptions();
+// cuda.UpdateOptions(new Dictionary<string, string>
 // {
-//     EnableMemoryPattern = false,
-//     EnableCpuMemArena = false,
-//     IntraOpNumThreads = 4
-// };
-// opts.AppendExecutionProvider_CUDA(0);
+//     ["device_id"] = "0",
+//     ["cudnn_conv_algo_search"] = "HEURISTIC",       // instead of EXHAUSTIVE
+//     ["cudnn_conv_use_max_workspace"] = "0",         // don't reserve the biggest scratch buffer
+//     ["arena_extend_strategy"] = "kSameAsRequested", // don't over-allocate in power-of-2 chunks
+//     ["gpu_mem_limit"] = (3UL * 1024 * 1024 * 1024).ToString()  // per-session cap, adjust to your VRAM
+// });
 
 var options = new SessionOptions();
+// options.AppendExecutionProvider_CUDA(cuda);
 
-options.AppendExecutionProvider_CUDA(0);
+
+// var backend = new OnnxOcrBackend(
+//     "models/det/inference.onnx",
+//     new()
+//     {
+//         ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
+//         ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
+//     },
+//     options
+// );
+
 
 var backend = new OnnxOcrBackend(
     "models/det/inference.onnx",
     new()
     {
-        ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
-        ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
+        ["ar"] = new(
+            "models/ar_rec/inference.onnx",
+            "models/ar_dict.txt"
+        ),
+        ["fr"] = new(
+            "models/latin_rec/inference.onnx",
+            "models/latin_dict.txt"
+        ),
     },
     options
 );
 
-backend.DetMaxSide = 4000;
+backend.DetMaxSide = 1280;
 PaddleOcr.Backend = backend;
-
 
 // =====================================
 // 2. Extract text from image
@@ -213,3 +231,4 @@ Console.WriteLine(
 Console.WriteLine(
     $"CPU Time: {process.TotalProcessorTime.TotalSeconds:F2} seconds"
 );
+
