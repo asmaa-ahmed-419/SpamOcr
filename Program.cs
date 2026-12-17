@@ -18,29 +18,29 @@ Console.WriteLine("Available ONNX providers: " +
 // =====================================
 using var cuda = new OrtCUDAProviderOptions();
 var options = new SessionOptions();
-options.AppendExecutionProvider_CUDA(cuda);
+// options.AppendExecutionProvider_CUDA(cuda);
 
 
-var backend = new OnnxOcrBackend(
-    "models/det/inference.onnx",
-    new()
-    {
-        ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
-        ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
-   
-    },
-    options
-);
-
-backend.DetMaxSide = 1280;
-
-// var backend = new RapidOcrBackend(
-//     detPath: "models/det/inference.onnx",
-//     langs: new()
+// var backend = new OnnxOcrBackend(
+//     "models/det/inference.onnx",
+//     new()
 //     {
 //         ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
 //         ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
-//     });
+   
+//     },
+//     options
+// );
+
+// backend.DetMaxSide = 1280;
+
+var backend = new RapidOcrBackend(
+    detPath: "models/det/inference.onnx",
+    langs: new()
+    {
+        ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
+        ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
+    });
 
 PaddleOcr.Backend = backend;
 

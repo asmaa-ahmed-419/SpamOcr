@@ -1,12 +1,10 @@
-// NuGet: RapidOcrNet (cross-platform, ONNX Runtime + SkiaSharp), OpenCvSharp4 (+ runtime)
-// Replaces OnnxOcrBackend.cs: the detection / recognition / CTC code comes from the library,
-// while PaddleOcr.cs keeps all of your pipeline logic unchanged.
 using Microsoft.ML.OnnxRuntime;
 using OpenCvSharp;
 using RapidOcrNet;
 using SkiaSharp;
 
 namespace PaddleOcrPort;
+using System.Text.RegularExpressions;
 
 public sealed class RapidOcrBackend : IOcrBackend, IDisposable
 {
@@ -67,18 +65,34 @@ public sealed class RapidOcrBackend : IOcrBackend, IDisposable
 
         var regions = new List<Region>();
         foreach (var block in result.TextBlocks)
-        {
-            var p = block.BoxPoints;
-            if (p == null || p.Length == 0 || string.IsNullOrWhiteSpace(block.Text)) continue;
-            double conf = block.CharScores != null && block.CharScores.Any() ? block.CharScores.Average() : 0.0;
-            regions.Add(new Region
-            {
-                Text = block.Text,
-                Conf = conf,
-                X1 = (int)p.Min(q => q.X), Y1 = (int)p.Min(q => q.Y),
-                X2 = (int)p.Max(q => q.X), Y2 = (int)p.Max(q => q.Y)
-            });
-        }
+{
+    var p = block.BoxPoints;
+
+    if (p == null || p.Length == 0 ||
+        string.IsNullOrWhiteSpace(block.Text))
+        continue;
+
+    double conf = block.CharScores != null && block.CharScores.Any()
+        ? block.CharScores.Average()
+        : 0.0;
+
+    string text = lang == "ar"
+        ? VisualToLogical(block.Text)
+        : block.Text;
+
+    if (string.IsNullOrWhiteSpace(text))
+        continue;
+
+    regions.Add(new Region
+    {
+        Text = text,
+        Conf = conf,
+        X1 = (int)p.Min(q => q.X),
+        Y1 = (int)p.Min(q => q.Y),
+        X2 = (int)p.Max(q => q.X),
+        Y2 = (int)p.Max(q => q.Y)
+    });
+}
         return regions;
     }
 
@@ -87,4 +101,28 @@ public sealed class RapidOcrBackend : IOcrBackend, IDisposable
         foreach (var e in _engines.Values) e.Ocr.Dispose();
         _engines.Clear();
     }
+
+    static readonly Regex VisualRun = new(
+    @"\+?[a-zA-Z0-9\u0660-\u0669](?:(?:[a-zA-Z0-9\u0660-\u0669:*./,%+\-]|(?<=[a-zA-Z]) (?=[a-zA-Z]))*[a-zA-Z0-9\u0660-\u0669%])?|[\uD800-\uDBFF][\uDC00-\uDFFF]|.",
+    RegexOptions.Singleline);
+
+static string VisualToLogical(string s)
+{
+    if (!Regex.IsMatch(s, @"[\u0600-\u06FF]"))
+        return s;
+
+    const string from = "()[]<>{}";
+    const string to = ")(][><}{";
+
+    return string.Concat(
+        VisualRun.Matches(s).Reverse().Select(m =>
+        {
+            int i = m.Length == 1
+                ? from.IndexOf(m.Value[0])
+                : -1;
+
+            return i >= 0 ? to[i].ToString() : m.Value;
+        }));
+}
+
 }
