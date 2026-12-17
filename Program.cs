@@ -1,38 +1,17 @@
-﻿using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
-using PaddleOcrPort;
-using Tokenizers.HuggingFace.Tokenizer;
-using System.Text.Json;
+﻿using PaddleOcrPort;
 using System.Diagnostics;
+using System.Text;
 
 var process = Process.GetCurrentProcess();
 var totalTimer = Stopwatch.StartNew();
 
-const int MaxLen = 256;  
-
-Console.WriteLine("Available ONNX providers: " +
-                  string.Join(", ", OrtEnv.Instance().GetAvailableProviders()));
-
 // =====================================
 // 1. Initialize OCR (CPU, local models)
 // =====================================
-using var cuda = new OrtCUDAProviderOptions();
-var options = new SessionOptions();
+
+using var cuda = new Microsoft.ML.OnnxRuntime.OrtCUDAProviderOptions();
+var options = new Microsoft.ML.OnnxRuntime.SessionOptions();
 // options.AppendExecutionProvider_CUDA(cuda);
-
-
-// var backend = new OnnxOcrBackend(
-//     "models/det/inference.onnx",
-//     new()
-//     {
-//         ["ar"] = new("models/ar_rec/inference.onnx", "models/ar_dict.txt"),
-//         ["fr"] = new("models/latin_rec/inference.onnx", "models/latin_dict.txt"),
-   
-//     },
-//     options
-// );
-
-// backend.DetMaxSide = 1280;
 
 var backend = new RapidOcrBackend(
     detPath: "models/det/inference.onnx",
@@ -48,103 +27,67 @@ PaddleOcr.Backend = backend;
 // 2. Extract text from image
 // =====================================
 
+if (args.Length == 0)
+{
+    Console.WriteLine("Please provide an image path.");
+    return;
+}
+
 string imagePath = args[0];
 
 var sw = Stopwatch.StartNew();
+
 string ocrText = PaddleOcr.PaddleExtractMerged(imagePath);
+
 sw.Stop();
+
 Console.WriteLine($"OCR Time: {sw.ElapsedMilliseconds} ms");
 
-Console.WriteLine("OCR Text:");
+Console.WriteLine("\nOCR Text:");
 Console.WriteLine(ocrText);
 
+// =====================================
+// 3. Preprocess extracted text
+// =====================================
+
 sw.Restart();
+
 string message = TextPreprocessor.PreprocessText(
-    ocrText, stripEmoji: true,
-    maskNumbers: false, lowercase: true
+    ocrText,
+    stripEmoji: true,
+    maskNumbers: false,
+    lowercase: true
 );
+
 sw.Stop();
+
 Console.WriteLine($"Preprocessing Time: {sw.ElapsedMilliseconds} ms");
 
 Console.WriteLine("\nCleaned Text:");
 Console.WriteLine(message);
 
-if (string.IsNullOrWhiteSpace(message))
-{
-    Console.WriteLine("No text detected after preprocessing.");
-    return;
-}
-
 // =====================================
-// 3. Initialize classification model
+// 4. Save OCR and cleaned text to file
 // =====================================
 
-using var session = new InferenceSession("models/onnx/model.onnx");
+string outputPath = "ocr_result.txt";
 
-var tokenizer = Tokenizer.FromFile("models/onnx/tokenizer.json");
+var output = new StringBuilder();
 
-using var config = JsonDocument.Parse(
-    File.ReadAllText("models/onnx/config.json")
-);
+output.AppendLine("========== OCR ORIGINAL TEXT ==========");
+output.AppendLine(ocrText);
 
-var labels = config.RootElement
-    .GetProperty("id2label")
-    .EnumerateObject()
-    .OrderBy(p => int.Parse(p.Name))        // numeric order, not file order
-    .Select(p => p.Value.GetString()!)
-    .ToArray();
+output.AppendLine();
+output.AppendLine("========== CLEANED TEXT ==========");
+output.AppendLine(message);
 
-// =====================================
-// 4. Tokenize (truncate like Python)
-// =====================================
+File.WriteAllText(outputPath, output.ToString(), Encoding.UTF8);
 
-var encoding = tokenizer.Encode(
-    message,
-    true,
-    includeTypeIds: false,
-    includeAttentionMask: true
-).First();
-
-var idList = encoding.Ids.Select(x => (long)x).ToList();
-if (idList.Count > MaxLen)
-    idList = idList.Take(MaxLen - 1).Append(idList[^1]).ToList();   // keep the final </s>
-var maskList = Enumerable.Repeat(1L, idList.Count).ToList();
+Console.WriteLine($"\nResults saved to: {Path.GetFullPath(outputPath)}");
 
 // =====================================
-// 5. Create input tensors
+// 5. Performance Monitoring
 // =====================================
-
-var inputIds = new DenseTensor<long>(idList.ToArray(), new[] { 1, idList.Count });
-var attentionMask = new DenseTensor<long>(maskList.ToArray(), new[] { 1, maskList.Count });
-
-// =====================================
-// 6. Run classification
-// =====================================
-
-var inputs = new[]
-{
-    NamedOnnxValue.CreateFromTensor("input_ids", inputIds),
-    NamedOnnxValue.CreateFromTensor("attention_mask", attentionMask)
-};
-
-sw.Restart();
-using var results = session.Run(inputs);
-sw.Stop();
-Console.WriteLine($"Inference Time: {sw.ElapsedMilliseconds} ms");
-
-// =====================================
-// 7. Get prediction
-// =====================================
-
-var logits = results.First().AsEnumerable<float>().ToArray();
-int predictedClass = Array.IndexOf(logits, logits.Max());
-float[] probabilities = Softmax(logits);
-
-Console.WriteLine("\nClassification Result:");
-Console.WriteLine($"Prediction: {labels[predictedClass]}");
-Console.WriteLine($"Confidence: {probabilities[predictedClass]:P2}");
-
-// =============== Monitor ===============
 
 totalTimer.Stop();
 process.Refresh();
@@ -155,14 +98,3 @@ Console.WriteLine($"RAM: {process.WorkingSet64 / 1024 / 1024} MB");
 Console.WriteLine($"Peak RAM: {process.PeakWorkingSet64 / 1024 / 1024} MB");
 Console.WriteLine($"CPU Time: {process.TotalProcessorTime.TotalSeconds:F2} seconds");
 
-// =====================================
-// Softmax
-// =====================================
-
-static float[] Softmax(float[] logits)
-{
-    float max = logits.Max();
-    var exp = logits.Select(x => MathF.Exp(x - max)).ToArray();
-    float sum = exp.Sum();
-    return exp.Select(x => x / sum).ToArray();
-}
