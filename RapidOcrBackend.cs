@@ -32,12 +32,17 @@ public sealed class RapidOcrBackend : IOcrBackend, IDisposable
     readonly Dictionary<string, Engine> _engines = new();
     readonly RapidOcrOptions _options;
 
-    public RapidOcrBackend(string detPath, string clsPath,
+    public RapidOcrBackend(string detPath,
                            Dictionary<string, LangModels> langs,
                            RapidOcrOptions? options = null, int numThreads = 0,
                            Action<SessionOptions>? configureSession = null)
     {
         _options = options ?? PythonLikeOptions;
+
+        // The angle classifier is disabled (DoAngle = false), but InitModels still needs a file path.
+        // The NuGet package copies this file next to the built binary, so no setup is needed.
+        string clsPath = Path.Combine(AppContext.BaseDirectory, "models", "v5",
+                                      "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx");
         foreach (var (lang, m) in langs)
         {
             var ocr = new RapidOcr();
